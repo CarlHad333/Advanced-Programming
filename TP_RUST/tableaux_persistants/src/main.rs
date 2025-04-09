@@ -36,9 +36,47 @@ impl<T> PArray<T> {
     }
 
     fn reroot(&self) {
-        // TODO
-        panic!()
+        // Vérifie si le noeud actuel est déjà enraciné (forme finale)
+        if let Arr(_) = *self.0.borrow() {
+            return;
+        }
+    
+        // On extrait les données de type Diff en remplaçant temporairement par Invalid
+        let (index, new_value, next_node) = {
+            let mut current = self.0.borrow_mut();
+            match std::mem::replace(&mut *current, PAState::Invalid) {
+                Diff(i, x, next) => (i, x, next),
+                Arr(data) => {
+                    // Cas où un autre thread a déjà enraciné ce noeud
+                    *current = Arr(data);
+                    return;
+                },
+                Invalid => panic!("Structure corrompue détectée lors du reroot"),
+            }
+        };
+    
+        // Propagation récursive jusqu'à atteindre un noeud enraciné
+        next_node.reroot();
+    
+        // On récupère le tableau enraciné depuis le noeud suivant
+        let mut data = {
+            let mut next_state = next_node.0.borrow_mut();
+            match std::mem::replace(&mut *next_state, PAState::Invalid) {
+                Arr(v) => v,
+                _ => panic!("Échec d'enracinement du noeud précédent"),
+            }
+        };
+    
+        // Remplacement de la valeur à l'index donné et sauvegarde de l'ancienne
+        let previous_value = std::mem::replace(&mut data[index], new_value);
+    
+        // Ce noeud devient maintenant une version enracinée avec les données mises à jour
+        *self.0.borrow_mut() = Arr(data);
+    
+        // On restaure la cohérence du noeud suivant avec un nouveau Diff
+        *next_node.0.borrow_mut() = Diff(index, previous_value, self.clone());
     }
+    
 }
 
 // The following doe contain some tests and benchmarks
